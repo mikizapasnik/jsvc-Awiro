@@ -33,7 +33,7 @@ app.get("/", (req, res) => {
 <html lang="pl">
 <head>
 <meta charset="UTF-8">
-<title>VoiceLink — Prywatny czat głosowy</title>
+<title>Awiro VC — Prywatny czat głosowy</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -174,7 +174,7 @@ app.get("/", (req, res) => {
   <div class="brand">
     <div class="brand-icon">🎙</div>
     <div class="brand-text">
-      <h1>VoiceLink</h1>
+      <h1>Awiro VC</h1>
       <p>Prywatny, szyfrowany czat głosowy</p>
     </div>
   </div>
@@ -243,11 +243,25 @@ app.get("/:roomId", (req, res) => {
   const roomId = req.params.roomId;
   if (!/^[a-f0-9]{32}$/.test(roomId)) return res.status(404).send("Invalid room");
 
+  // Dane drugiej strony (przekazywane przez ms/Vercel po zaakceptowaniu połączenia).
+  // Wszystko sanitizowane do bezpiecznego wstrzyknięcia w HTML/JS poniżej.
+  const escapeHtml = (s) => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const escapeJs   = (s) => JSON.stringify(String(s || ''));
+
+  const peerNameRaw   = req.query.peerName   || '';
+  const peerAvatarRaw = req.query.peerAvatar || '';
+  const selfNameRaw   = req.query.selfName   || 'Ty';
+  const autoStart     = req.query.autoStart === '1';
+
+  const peerName   = escapeHtml(peerNameRaw);
+  const peerAvatar = escapeHtml(peerAvatarRaw);
+  const selfName   = escapeHtml(selfNameRaw);
+
   res.send(`<!DOCTYPE html>
 <html lang="pl">
 <head>
 <meta charset="UTF-8">
-<title>VoiceLink — Pokój</title>
+<title>Awiro VC — ${peerName ? ('Rozmowa z ' + peerName) : 'Pokój'}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -457,7 +471,7 @@ app.get("/:roomId", (req, res) => {
 <!-- Top bar -->
 <div class="topbar">
   <div class="topbar-icon">🔊</div>
-  <span class="topbar-title">Prywatny pokój głosowy</span>
+  <span class="topbar-title">${peerName ? ('Rozmowa z ' + peerName) : 'Prywatny pokój głosowy'}</span>
   <span class="topbar-room">#${roomId.substring(0,8)}…</span>
   <button class="topbar-copy" onclick="copyRoomId()" id="copyBtn">
     <svg width="13" height="13" fill="none" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" stroke="currentColor" stroke-width="2"/></svg>
@@ -476,20 +490,20 @@ app.get("/:roomId", (req, res) => {
   <div class="avatars">
     <div class="user-slot">
       <div class="avatar-ring self" id="selfRing">
-        <span class="avatar-emoji">🧑</span>
+        ${selfNameRaw ? `<span class="avatar-emoji">🧑</span>` : `<span class="avatar-emoji">🧑</span>`}
         <span class="avatar-mic" id="selfMic">🔇</span>
       </div>
-      <span class="user-label" id="selfLabel">Ty</span>
+      <span class="user-label" id="selfLabel">${selfName || 'Ty'}</span>
     </div>
 
     <div style="font-size:22px; color:var(--text-dim); padding-bottom:28px;">⚡</div>
 
     <div class="user-slot">
-      <div class="avatar-ring empty" id="peerRing">
-        <span class="avatar-emoji">👤</span>
-        <span class="avatar-mic">❓</span>
+      <div class="avatar-ring ${peerName ? '' : 'empty'}" id="peerRing">
+        ${peerAvatar ? `<img src="${peerAvatar}" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">` : `<span class="avatar-emoji">👤</span>`}
+        <span class="avatar-mic" id="peerMicIcon">${peerName ? '🎤' : '❓'}</span>
       </div>
-      <span class="user-label" id="peerLabel">Czeka na kogoś…</span>
+      <span class="user-label ${peerName ? 'active' : ''}" id="peerLabel">${peerName || 'Czeka na kogoś…'}</span>
     </div>
   </div>
 
@@ -520,6 +534,9 @@ app.get("/:roomId", (req, res) => {
 <script>
 const socket = io();
 const roomId = '${roomId}';
+const peerName = ${escapeJs(peerNameRaw)};
+const peerAvatar = ${escapeJs(peerAvatarRaw)};
+const autoStart = ${autoStart ? 'true' : 'false'};
 let audioStream = null, isActive = false;
 let audioContext = null, sourceNode = null, processorNode = null;
 let playCtx = null;
@@ -546,15 +563,18 @@ function copyRoomId() {
 function setPeerConnected(connected) {
   const ring  = document.getElementById('peerRing');
   const label = document.getElementById('peerLabel');
+  const avatarHtml = peerAvatar
+    ? '<img src="' + peerAvatar + '" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">'
+    : '<span class="avatar-emoji">🧑</span>';
   if (connected) {
     ring.classList.remove('empty');
-    ring.innerHTML = '<span class="avatar-emoji">🧑</span><span class="avatar-mic">🎤</span>';
-    label.textContent = 'Rozmówca';
+    ring.innerHTML = avatarHtml + '<span class="avatar-mic">🎤</span>';
+    label.textContent = peerName || 'Rozmówca';
     label.classList.add('active');
   } else {
     ring.classList.add('empty');
     ring.innerHTML = '<span class="avatar-emoji">👤</span><span class="avatar-mic">❓</span>';
-    label.textContent = 'Czeka na kogoś…';
+    label.textContent = peerName ? (peerName + ' — czeka…') : 'Czeka na kogoś…';
     label.classList.remove('active');
   }
 }
@@ -588,7 +608,8 @@ function setupVolumeMeter(stream) {
 // ── Start / Stop ──────────────────────────────────────────────────────────────
 
 async function startChat() {
-  if (isActive) return;
+  if (isActive || window.__startingChat) return;
+  window.__startingChat = true;
   const btn = document.getElementById('startBtn');
   btn.disabled = true;
   btn.textContent = '⏳ Łączę…';
@@ -621,12 +642,14 @@ async function startChat() {
     if (audioContext.state === 'suspended') await audioContext.resume();
 
     isActive = true;
+    window.__startingChat = false;
     btn.style.display = 'none';
     document.getElementById('stopBtn').style.display = '';
     socket.emit('join-room', roomId);
     setStatus('Czekam na rozmówcę…', 'waiting');
 
   } catch(err) {
+    window.__startingChat = false;
     setStatus('Błąd mikrofonu: ' + err.message, 'error');
     btn.disabled = false;
     btn.innerHTML = '<svg width="16" height="16" fill="none" viewBox="0 0 24 24"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" fill="white"/><path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" stroke="white" stroke-width="2" stroke-linecap="round"/></svg> Start rozmowy';
@@ -685,6 +708,12 @@ socket.on('room-full',     () => { setStatus('Pokój pełny (max 2 osoby)', 'err
 socket.on('partner-left',  () => { setPeerConnected(false); setStatus('Rozmówca wyszedł', 'error'); });
 socket.on('waiting',       () => { setStatus('Czekam na rozmówcę…', 'waiting'); });
 socket.on('disconnect',    () => { if (isActive) { setStatus('Utracono połączenie', 'error'); stopChat(); } });
+
+// Połączenie przyszło już zaakceptowane przez Vercel signaling — od razu łączymy mikrofon.
+if (autoStart) {
+  window.addEventListener('DOMContentLoaded', () => { startChat(); });
+  if (document.readyState !== 'loading') startChat();
+}
 </script>
 </body>
 </html>`);

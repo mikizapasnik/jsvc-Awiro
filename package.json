@@ -1,7 +1,7 @@
 {
-  "name": "private-voice-chat",
+  "name": "awiro-vc",
   "version": "1.0.0",
-  "description": "Private P2P voice chat with rooms",
+  "description": "Awiro VC - silnik audio dla połączeń głosowych (relay przez Socket.IO), zarządzany przez Vercel signaling API",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
