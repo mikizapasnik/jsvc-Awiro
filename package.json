@@ -1,17 +1,15 @@
 {
-  "name": "awiro-vc",
+  "name": "awiro-signal",
   "version": "1.0.0",
-  "description": "Awiro VC - silnik audio dla połączeń głosowych (relay przez Socket.IO), zarządzany przez Vercel signaling API",
+  "description": "WebRTC signaling server for Awiro",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "start": "node server.js"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "socket.io": "^4.7.2"
+    "ws": "^8.17.0"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18"
   }
 }

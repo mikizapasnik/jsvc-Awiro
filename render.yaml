@@ -1,9 +1,10 @@
 services:
   - type: web
-    name: voice-chat
-    env: node
+    name: awiro-signal
+    runtime: node
     buildCommand: npm install
-    startCommand: npm start
+    startCommand: node server.js
+    plan: free
     envVars:
       - key: PORT
-        value: 10000
+        value: 3000
