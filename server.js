@@ -3,10 +3,8 @@ const http = require('http');
 
 const PORT = process.env.PORT || 3000;
 
-// userId -> ws connection
-const clients = new Map();
-// callId -> { caller, callee, state }
-const calls = new Map();
+const clients = new Map(); // userId -> ws
+const calls = new Map();   // callId -> { caller, callee, state }
 
 const server = http.createServer((req, res) => {
   if (req.url === '/health') {
@@ -22,7 +20,7 @@ const wss = new WebSocketServer({ server });
 
 function send(ws, data) {
   if (ws && ws.readyState === 1) {
-    ws.send(JSON.stringify(data));
+    try { ws.send(JSON.stringify(data)); } catch(e) {}
   }
 }
 
@@ -30,20 +28,37 @@ function log(...args) {
   console.log(new Date().toISOString(), ...args);
 }
 
+// ── SERVER-SIDE HEARTBEAT ─────────────────────────────────
+// Mark all connections as not-alive, then ping them.
+// Any that don't respond get terminated.
+const HEARTBEAT_INTERVAL = 20000;
+setInterval(() => {
+  wss.clients.forEach(ws => {
+    if (ws.isAlive === false) {
+      ws.terminate();
+      return;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  });
+}, HEARTBEAT_INTERVAL);
+
 wss.on('connection', (ws) => {
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+
   let userId = null;
 
   ws.on('message', (raw) => {
+    ws.isAlive = true; // any message = alive
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
 
     switch (msg.type) {
 
-      // ── REGISTER ─────────────────────────────────────────
       case 'register': {
         userId = msg.userId;
         if (!userId) return;
-        // Kick old connection if exists
         const old = clients.get(userId);
         if (old && old !== ws) {
           send(old, { type: 'kicked' });
@@ -55,11 +70,10 @@ wss.on('connection', (ws) => {
         break;
       }
 
-      // ── CALL REQUEST ─────────────────────────────────────
       case 'call': {
         const { to, offer, callId } = msg;
         const target = clients.get(to);
-        if (!target) {
+        if (!target || target.readyState !== 1) {
           send(ws, { type: 'call_failed', reason: 'offline', callId });
           return;
         }
@@ -70,41 +84,34 @@ wss.on('connection', (ws) => {
         break;
       }
 
-      // ── CALL ANSWER ──────────────────────────────────────
       case 'answer': {
         const { callId, answer } = msg;
         const call = calls.get(callId);
         if (!call) return;
         call.state = 'active';
-        const callerWs = clients.get(call.caller);
         log('answer', userId, 'for call', callId);
-        send(callerWs, { type: 'call_answered', answer, callId });
+        send(clients.get(call.caller), { type: 'call_answered', answer, callId });
         break;
       }
 
-      // ── ICE CANDIDATE ────────────────────────────────────
       case 'ice': {
         const { callId, candidate, to } = msg;
-        const target = clients.get(to);
-        send(target, { type: 'ice', candidate, callId, from: userId });
+        send(clients.get(to), { type: 'ice', candidate, callId, from: userId });
         break;
       }
 
-      // ── CALL END / REJECT ────────────────────────────────
       case 'end_call':
       case 'reject_call': {
         const { callId } = msg;
         const call = calls.get(callId);
         if (!call) return;
         const otherUser = call.caller === userId ? call.callee : call.caller;
-        const otherWs = clients.get(otherUser);
         log(msg.type, callId);
-        send(otherWs, { type: msg.type, callId });
+        send(clients.get(otherUser), { type: msg.type, callId });
         calls.delete(callId);
         break;
       }
 
-      // ── PING ─────────────────────────────────────────────
       case 'ping':
         send(ws, { type: 'pong' });
         break;
@@ -115,13 +122,10 @@ wss.on('connection', (ws) => {
     if (!userId) return;
     clients.delete(userId);
     log('disconnected', userId, '| total:', clients.size);
-
-    // End any active calls
     for (const [callId, call] of calls.entries()) {
       if (call.caller === userId || call.callee === userId) {
-        const otherUser = call.caller === userId ? call.callee : call.caller;
-        const otherWs = clients.get(otherUser);
-        send(otherWs, { type: 'end_call', callId });
+        const other = call.caller === userId ? call.callee : call.caller;
+        send(clients.get(other), { type: 'end_call', callId });
         calls.delete(callId);
       }
     }
@@ -133,5 +137,5 @@ wss.on('connection', (ws) => {
 });
 
 server.listen(PORT, () => {
-  log(`Awiro signal server listening on port ${PORT}`);
+  log(`Awiro signal server on port ${PORT}`);
 });
