@@ -2,9 +2,8 @@ const { WebSocketServer } = require('ws');
 const http = require('http');
 
 const PORT = process.env.PORT || 3000;
-
-const clients = new Map(); // userId -> ws
-const calls = new Map();   // callId -> { caller, callee, state }
+const clients = new Map();
+const calls = new Map();
 
 const server = http.createServer((req, res) => {
   if (req.url === '/health') {
@@ -28,20 +27,14 @@ function log(...args) {
   console.log(new Date().toISOString(), ...args);
 }
 
-// ── SERVER-SIDE HEARTBEAT ─────────────────────────────────
-// Mark all connections as not-alive, then ping them.
-// Any that don't respond get terminated.
-const HEARTBEAT_INTERVAL = 20000;
+// Heartbeat — detect dead connections
 setInterval(() => {
   wss.clients.forEach(ws => {
-    if (ws.isAlive === false) {
-      ws.terminate();
-      return;
-    }
+    if (ws.isAlive === false) { ws.terminate(); return; }
     ws.isAlive = false;
     ws.ping();
   });
-}, HEARTBEAT_INTERVAL);
+}, 25000);
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;
@@ -50,20 +43,24 @@ wss.on('connection', (ws) => {
   let userId = null;
 
   ws.on('message', (raw) => {
-    ws.isAlive = true; // any message = alive
+    ws.isAlive = true;
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
 
     switch (msg.type) {
 
       case 'register': {
-        userId = msg.userId;
-        if (!userId) return;
-        const old = clients.get(userId);
-        if (old && old !== ws) {
-          send(old, { type: 'kicked' });
-          old.terminate();
+        const newId = msg.userId;
+        if (!newId) return;
+        // If same socket re-registers (e.g. after Render restart recovery)
+        // just update the map without killing anything
+        const existing = clients.get(newId);
+        if (existing && existing !== ws) {
+          // Different socket for same user — close the old one gracefully
+          existing.isAlive = false;
+          try { existing.close(1000, 'replaced'); } catch(e) {}
         }
+        userId = newId;
         clients.set(userId, ws);
         log('registered', userId, '| total:', clients.size);
         send(ws, { type: 'registered', userId });
@@ -120,13 +117,16 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     if (!userId) return;
-    clients.delete(userId);
-    log('disconnected', userId, '| total:', clients.size);
-    for (const [callId, call] of calls.entries()) {
-      if (call.caller === userId || call.callee === userId) {
-        const other = call.caller === userId ? call.callee : call.caller;
-        send(clients.get(other), { type: 'end_call', callId });
-        calls.delete(callId);
+    // Only remove from map if this socket is still the current one
+    if (clients.get(userId) === ws) {
+      clients.delete(userId);
+      log('disconnected', userId, '| total:', clients.size);
+      for (const [callId, call] of calls.entries()) {
+        if (call.caller === userId || call.callee === userId) {
+          const other = call.caller === userId ? call.callee : call.caller;
+          send(clients.get(other), { type: 'end_call', callId });
+          calls.delete(callId);
+        }
       }
     }
   });
