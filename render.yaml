@@ -1,10 +1,11 @@
 services:
   - type: web
-    name: awiro-signal
-    runtime: node
-    buildCommand: npm install
-    startCommand: node server.js
+    name: vexylclient-voice-relay
+    env: node
     plan: free
+    buildCommand: npm install
+    startCommand: npm start
     envVars:
-      - key: PORT
-        value: 3000
+      - key: MAX_DISTANCE
+        value: "48"
+    healthCheckPath: /health

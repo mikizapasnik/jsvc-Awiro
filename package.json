@@ -1,15 +1,15 @@
 {
-  "name": "awiro-signal",
+  "name": "vexylclient-voice-relay",
   "version": "1.0.0",
-  "description": "WebRTC signaling server for Awiro",
+  "description": "WebSocket relay glosu (proximity chat) dla VexylClient",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
-  "dependencies": {
-    "ws": "^8.17.0"
-  },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.17.0"
   }
 }
