@@ -5,6 +5,8 @@ services:
     plan: free
     buildCommand: npm install
     startCommand: npm start
+    domains:
+      - vc.vexyl.top
     envVars:
       - key: MAX_DISTANCE
         value: "48"

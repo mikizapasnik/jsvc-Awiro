@@ -106,18 +106,42 @@ wss.on("connection", (ws) => {
     const header = Buffer.from([idBuf.length]);
     const packet = Buffer.concat([header, idBuf, data]);
 
+    // Log diagnostyczny raz na ok. 1 sekunde na nadawce (ramka = ~20ms,
+    // wiec co 50-ta), zeby zobaczyc w logach Render dokladnie co sie dzieje
+    // z kazda proba przekazania audio - bez zalewania logu co 20ms.
+    ws.frameCount = (ws.frameCount || 0) + 1;
+    const debugFrame = ws.frameCount % 50 === 1;
+
+    if (debugFrame) {
+      console.log(`[audio] ${ws.playerId} sesja="${ws.session}" pozycja=(${ws.x.toFixed(1)}, ${ws.y.toFixed(1)}, ${ws.z.toFixed(1)}) dim=${ws.dim} uczestnicy_sesji=${sess.size}`);
+      if (sess.size <= 1) {
+        console.log(`  [!] Jestes jedynym graczem w tej sesji - nikt inny nie jest polaczony pod session="${ws.session}"`);
+      }
+    }
+
     for (const [otherId, other] of sess) {
       if (otherId === ws.playerId) continue;
-      if (other.readyState !== WebSocket.OPEN) continue;
-      if (other.dim !== ws.dim) continue;
+
+      if (other.readyState !== WebSocket.OPEN) {
+        if (debugFrame) console.log(`  -> ${otherId}: POMINIETO (socket nie jest OPEN)`);
+        continue;
+      }
+      if (other.dim !== ws.dim) {
+        if (debugFrame) console.log(`  -> ${otherId}: POMINIETO (inny wymiar: ${other.dim} != ${ws.dim})`);
+        continue;
+      }
 
       const dx = other.x - ws.x;
       const dy = other.y - ws.y;
       const dz = other.z - ws.z;
       const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (dist > MAX_DISTANCE) continue;
+      if (dist > MAX_DISTANCE) {
+        if (debugFrame) console.log(`  -> ${otherId}: POMINIETO (za daleko: ${dist.toFixed(1)} > ${MAX_DISTANCE} blokow, jego pozycja=(${other.x.toFixed(1)}, ${other.y.toFixed(1)}, ${other.z.toFixed(1)}))`);
+        continue;
+      }
 
       other.send(packet, { binary: true });
+      if (debugFrame) console.log(`  -> ${otherId}: WYSLANO (dystans ${dist.toFixed(1)})`);
     }
   });
 
